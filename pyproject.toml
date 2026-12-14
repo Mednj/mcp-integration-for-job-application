@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "job-watcher-mcp"
+version = "0.1.0"
+description = "MCP server giving AI agents read-only access to Job Watcher (offers, stats, health)."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [{ name = "Mohamed Naja" }]
+dependencies = [
+    "mcp>=2.3,<3",
+    "httpx>=0.27",
+    "tzdata>=2024.1; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "respx>=0.21", "ruff>=0.6"]
+integration = ["fastapi", "uvicorn", "beautifulsoup4", "python-dotenv"]
+
+[project.scripts]
+job-watcher-mcp = "job_watcher_mcp.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/job_watcher_mcp"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

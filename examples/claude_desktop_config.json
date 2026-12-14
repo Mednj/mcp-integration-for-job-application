@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "job-watcher": {
+      "command": "C:\\path\\to\\mcp-integration-for-job-application\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "job_watcher_mcp"],
+      "env": {
+        "JOB_WATCHER_URL": "https://job-watcher.example.com",
+        "JOB_WATCHER_USERNAME": "your-user",
+        "JOB_WATCHER_PASSWORD": "your-password",
+        "JOB_WATCHER_TIMEZONE": "Europe/Paris"
+      }
+    }
+  }
+}

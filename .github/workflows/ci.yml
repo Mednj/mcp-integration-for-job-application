@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out Job Watcher (for end-to-end tests)
+        uses: actions/checkout@v4
+        with:
+          repository: Mednj/job-watcher
+          path: job-watcher
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      # Job Watcher targets Python 3.13, so the end-to-end suite runs there only.
+      - name: Install Job Watcher
+        if: matrix.python-version == '3.13'
+        run: |
+          pip install -r job-watcher/requirements.txt
+          echo "JOB_WATCHER_SRC=${{ github.workspace }}/job-watcher" >> "$GITHUB_ENV"
+
+      - name: Lint
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Test (unit, MCP and, on 3.13, end-to-end)
+        run: pytest -v -rs
