@@ -25,25 +25,46 @@ unchanged and unaware of the agent.
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    U[User] -- natural language --> A[AI agent<br/>Claude Desktop / Claude Code]
-    A -- "MCP over stdio<br/>(tools, JSON results)" --> M[job-watcher-mcp<br/>this repo, runs locally]
-    M -- "HTTPS REST + Bearer session<br/>read-only GET calls" --> J[Job Watcher<br/>FastAPI + SQLite, home server]
-    J -- scrapes --> B[(Job boards<br/>LinkedIn, HelloWork, WTTJ,<br/>France Travail, JobTeaser...)]
-    J -- alerts --> T[Telegram]
-```
+![Deployment architecture: devices, Anthropic cloud, Cloudflare and the home server](docs/images/architecture.png)
 
-- **The MCP server is a thin, read-only adapter.** It signs in to Job Watcher's existing
-  REST API with a normal user account, so the app needed **no code change and no
-  redeployment**.
-- **The same tools run locally or remotely.** Locally over stdio; remotely over
-  Streamable HTTP with OAuth 2.1, mounted inside Job Watcher (see below).
+<sub>Diagram made in Lucidchart: [open the editable version](https://lucid.app/lucidchart/a90eee33-0c9d-46e9-919d-7d346bd908aa/view).</sub>
+
+Two independent paths reach the same Job Watcher instance on my home server:
+
+- **Local (left):** Claude Desktop launches `job-watcher-mcp` as a stdio subprocess on my
+  PC. It calls Job Watcher's public REST API through Cloudflare with its own session.
+- **Remote (middle):** Claude on the web or the phone talks to the `/mcp` endpoint through
+  Anthropic's cloud. That endpoint runs **inside Job Watcher on the home server**, behind
+  OAuth 2.1, and reads the API in-process as the signed-in user.
+
+Design choices:
+
+- **Read-only adapter.** Tools only issue `GET` requests to Job Watcher's existing REST
+  API, so the MCP layer never touches the database or the scanner.
+- **The same tools run locally or remotely.** `server.py` defines them once; `remote.py`
+  adds OAuth and HTTP around them.
 - **Logic is split from I/O.** `queries.py` (periods, keyword matching, formatting) and
   `health.py` (health verdicts) are pure functions; `client.py` handles HTTP and
   sessions; `server.py` only wires tools.
 
+## Deployment (home server)
+
+Nothing runs in a public cloud. Job Watcher, and with it the remote MCP endpoint, runs
+on a home server (Ubuntu VM, Docker Compose) published through Cloudflare at
+`https://job-watcher.yndevs.com`.
+
+| Step | What happens |
+|---|---|
+| Packaging | Job Watcher's `requirements.txt` pins this package to an exact commit (GitHub archive URL), so a deploy is reproducible. |
+| Mounting | When `MCP_PUBLIC_URL` (or `APP_PUBLIC_ORIGIN`) is set, Job Watcher mounts `build_remote_app()` after all its own routes, at `/mcp`, `/authorize`, `/token`, `/register` and `/.well-known/*`. |
+| CI | Every push runs lint and the full test suite here (Python 3.11 and 3.13), including end-to-end tests against the real Job Watcher code. |
+| Promotion | In Job Watcher: feature branch → `dev` → `test` → `pre-prod` → `main`, one pull request per step. `pre-prod` runs an isolated verification **on the home server** (offline tests, throwaway container). |
+| Production | A merge to `main` triggers the self-hosted GitHub Actions runner on the server: database backup with integrity check, rollback images, `docker compose up`, health check. |
+| Edge | Cloudflare terminates TLS. Responses are plain JSON (no streaming), so the CDN has nothing to buffer. Anthropic's connector traffic comes from `160.79.104.0/21`. |
+| State | OAuth clients and hashed tokens live in `mcp-auth.sqlite3` next to Job Watcher's database, so connections survive redeploys. |
+
 ## Tools
+
 
 | Tool | Answers | Notes |
 |---|---|---|
@@ -55,8 +76,8 @@ flowchart LR
 
 There is also a `daily_briefing` prompt: health in one line, then today's offers ranked.
 
-All tools carry the MCP `readOnlyHint` annotation, and the server only issues `GET`
-requests after signing in.
+All tools carry the MCP `readOnlyHint` annotation, and they only issue `GET` requests
+to Job Watcher.
 
 ### How "type" matching works
 
@@ -88,28 +109,16 @@ incidents and recent monitoring events. The verdict is `healthy`, `degraded` or
 
 | | Local (stdio) | Remote (Streamable HTTP + OAuth) |
 |---|---|---|
-| Where it runs | Launched by Claude Desktop / Claude Code on your computer | Inside Job Watcher on the home server, at `https://<job-watcher>/mcp` |
+| Where it runs | Launched by Claude Desktop / Claude Code on your computer | Inside Job Watcher on the home server, at `https://job-watcher.yndevs.com/mcp` |
 | Usable from | That computer only | claude.ai on the web, Claude Desktop and the **mobile apps**, as a custom connector |
 | Sign-in | Username/password in the client config | OAuth 2.1: you sign in once with your Job Watcher account; Claude only ever holds opaque tokens |
 | Code | `job_watcher_mcp.server` | `job_watcher_mcp.remote`, same tools |
 
 ### Remote mode in detail
 
-```mermaid
-sequenceDiagram
-    participant C as Claude (Anthropic cloud)
-    participant M as /mcp + OAuth (inside Job Watcher)
-    participant J as Job Watcher API
-    C->>M: POST /mcp (no token)
-    M-->>C: 401 + resource metadata pointer
-    C->>M: register client (DCR), /authorize with PKCE S256
-    M-->>C: redirect to sign-in page
-    Note over C,M: user signs in with their Job Watcher account
-    M->>J: POST /api/auth/login (Job Watcher's own checks + rate limit)
-    M-->>C: code, then access token (1 h) + rotating refresh token (30 days)
-    C->>M: tools/call with Bearer token
-    M->>J: GET /api/... as that user (in-process, read-only)
-```
+![OAuth sign-in and tool call sequence](docs/images/oauth-flow.png)
+
+<sub>Lucidchart: [editable sequence diagram](https://lucid.app/lucidchart/cad10a23-7d19-478e-9c9f-605c5cbb401a/view).</sub>
 
 - **Job Watcher accounts are the identity provider.** The sign-in page checks the
   username and password with Job Watcher's own login endpoint (and its rate limit).
@@ -127,8 +136,8 @@ sequenceDiagram
   runs the same code as a separate service.
 
 To add it in Claude: **Customize → Connectors → Add custom connector**, URL
-`https://<your-job-watcher>/mcp`, then **Connect** and sign in. It then works in the
-mobile apps too.
+`https://job-watcher.yndevs.com/mcp` (or your own instance), then **Connect** and sign in
+with your Job Watcher account. It then works in the mobile apps too.
 
 ## Install locally (Claude Desktop)
 
