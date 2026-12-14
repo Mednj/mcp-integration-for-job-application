@@ -91,6 +91,7 @@ def create_server(settings: Settings, client: JobWatcherClient | None = None) ->
         date_from: str | None = None,
         date_to: str | None = None,
         limit: int = 25,
+        merge_duplicates: bool = True,
     ) -> dict[str, Any]:
         """List job offers found by Job Watcher, newest first.
 
@@ -110,6 +111,8 @@ def create_server(settings: Settings, client: JobWatcherClient | None = None) ->
             date_from: first day, YYYY-MM-DD, in the user's time zone.
             date_to: last day included, YYYY-MM-DD.
             limit: maximum offers returned (1-100).
+            merge_duplicates: show an offer posted on several boards once, with
+                the other boards under "also_on".
         """
         limit = max(1, min(limit, 100))
         jobs, label, truncated = await jobs_in_period(period, date_field, date_from, date_to)
@@ -131,12 +134,16 @@ def create_server(settings: Settings, client: JobWatcherClient | None = None) ->
             if not include_applied and job.get("applied"):
                 continue
             item = q.compact_job(job, zone)
+            if merge_duplicates:
+                item["_dup"] = q.duplicate_key(job)
             if groups:
                 hits = q.keyword_match(job, groups)
                 if not hits:
                     continue
                 item["matched_on"] = hits
             results.append(item)
+        if merge_duplicates:
+            results = q.merge_duplicates(results)
         answer: dict[str, Any] = {
             "period": label,
             "date_field": date_field,
@@ -244,15 +251,21 @@ def create_server(settings: Settings, client: JobWatcherClient | None = None) ->
         return {"searches": items}
 
     @server.tool(annotations=READ_ONLY)
-    async def app_health() -> dict[str, Any]:
+    async def app_health(detail: bool = False) -> dict[str, Any]:
         """Health of Job Watcher: overall verdict with reasons, whether the scanner
         runs, each monitored source's status (OK, retrying, failing, stalled,
         cooldown), last successful check versus its interval, recent errors and
-        7-day volumes, Telegram alert delivery, and recent monitoring events."""
+        7-day volumes, Telegram alert delivery, and recent monitoring events.
+
+        Args:
+            detail: false (default) details only sources that need attention and
+                lists healthy ones by name with their 7-day volume; true details
+                every source.
+        """
         status, performance, events = await asyncio.gather(
             call(api.status()), call(api.source_performance()), call(api.monitoring_events(5))
         )
-        return build_report(status, performance, events, zone)
+        return build_report(status, performance, events, zone, detail=detail)
 
     @server.prompt()
     def daily_briefing() -> str:

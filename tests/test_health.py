@@ -103,3 +103,16 @@ def test_events_only_for_admins():
     report = build_report(make_status(), PERFORMANCE, events, PARIS)
     assert report["recent_events"][0]["title"] == "LinkedIn checks are failing"
     assert report["open_incidents"][0]["source"] == "LinkedIn"
+
+
+def test_compact_report_details_only_sources_needing_attention():
+    status = make_status()
+    now = status["server_time"]
+    status["searches"][0]["source_statuses"][0].update(
+        failures=4, error="HTTP 429", failing_since=now - 1800
+    )
+    status["source_issues"] = {"linkedin": {"kind": "failing", "since": now - 1800}}
+    report = build_report(status, PERFORMANCE, EVENTS, PARIS, detail=False)
+    assert [s["source"] for s in report["sources"]] == ["LinkedIn"]
+    assert report["healthy_sources"] == ["HelloWork (7 offers/7d)"]
+    assert "detail=true" in report["sources_note"]

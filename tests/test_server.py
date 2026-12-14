@@ -104,6 +104,16 @@ async def test_search_result_shape(settings, api):
     assert data["total_matching"] == 2 and data["timezone"] == "Europe/Paris"
 
 
+async def test_duplicates_across_boards_are_merged(settings, api):
+    copy = make_job("wttj:9", "Stage DevOps Cloud AWS (H/F)", found_hours_ago=1.5)
+    api.get("/api/jobs").respond(json=[JOBS[0], copy])
+    data = (await call(settings, "search_jobs", period="all")).structured_content
+    assert [j["key"] for j in data["jobs"]] == ["linkedin:1"]
+    assert data["jobs"][0]["also_on"][0]["source"] == "Welcome to the Jungle"
+    raw = await call(settings, "search_jobs", period="all", merge_duplicates=False)
+    assert raw.structured_content["total_matching"] == 2
+
+
 async def test_bad_dates_are_a_tool_error(settings, api):
     result = await call(settings, "search_jobs", date_from="14/12/2026")
     assert result.is_error
@@ -146,6 +156,9 @@ async def test_app_health(settings, api):
     data = (await call(settings, "app_health")).structured_content
     assert data["overall"] == "healthy"
     assert data["sources_monitored"] == 2
+    assert data["sources"] == [] and len(data["healthy_sources"]) == 2
+    full = (await call(settings, "app_health", detail=True)).structured_content
+    assert len(full["sources"]) == 2
 
 
 async def test_unreachable_app_is_a_readable_error(settings):

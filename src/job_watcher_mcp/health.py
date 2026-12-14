@@ -70,6 +70,7 @@ def build_report(
     performance: dict[str, Any] | None,
     events: dict[str, Any] | None,
     zone: ZoneInfo,
+    detail: bool = True,
 ) -> dict[str, Any]:
     now = status.get("server_time")
     unavailable = set(status.get("unavailable_sources", []))
@@ -194,6 +195,20 @@ def build_report(
         "sources": sources,
         "alerts": alerts,
     }
+    if not detail:
+        healthy = [s for s in sources if s["status"] == "ok" and s["on_schedule"]]
+        unavailable = [s for s in sources if s["status"] == "unavailable"]
+        report["sources"] = [s for s in sources if s not in healthy and s not in unavailable]
+        report["healthy_sources"] = [
+            f"{s['source']} ({s['offers_last_7_days'] or 0} offers/7d)"
+            for s in sorted(healthy, key=lambda s: -(s["offers_last_7_days"] or 0))
+        ]
+        if unavailable:
+            report["unavailable_integrations"] = [s["source"] for s in unavailable]
+        report["sources_note"] = (
+            "Only sources needing attention are detailed; call app_health(detail=true) "
+            "for every source."
+        )
     if events is None:
         report["monitoring_events"] = "Not available: the configured account is not an admin."
     else:

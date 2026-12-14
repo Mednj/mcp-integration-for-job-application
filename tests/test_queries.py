@@ -110,3 +110,30 @@ def test_duration_formats():
     assert q.duration(3 * 3600) == "3.0 h"
     assert q.duration(3 * 86400) == "3.0 days"
     assert q.duration(None) is None
+
+
+def test_same_offer_on_two_boards_is_merged():
+    a = {
+        "key": "quirecrute:1",
+        "source": "QuiRecrute",
+        "url": "u1",
+        "_dup": q.duplicate_key(
+            {"title": "Stage - Développeur Java (H/F)", "company": "Sopra Steria"}
+        ),
+    }
+    b = {
+        "key": "jobteaser:2",
+        "source": "JobTeaser",
+        "url": "u2",
+        "_dup": q.duplicate_key({"title": "Stage – développeur java", "company": "SOPRA STERIA"}),
+    }
+    c = {
+        "key": "linkedin:3",
+        "source": "LinkedIn",
+        "url": "u3",
+        "_dup": q.duplicate_key({"title": "Stage Développeur Java", "company": "Capgemini"}),
+    }
+    merged = q.merge_duplicates([a, b, c])
+    assert [m["key"] for m in merged] == ["quirecrute:1", "linkedin:3"]
+    assert merged[0]["also_on"] == [{"source": "JobTeaser", "key": "jobteaser:2", "url": "u2"}]
+    assert all("_dup" not in m for m in merged)

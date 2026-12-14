@@ -227,6 +227,36 @@ def local_iso(ts: float | None, zone: ZoneInfo) -> str | None:
     return datetime.fromtimestamp(ts, zone).strftime("%Y-%m-%d %H:%M")
 
 
+def duplicate_key(job: dict[str, Any]) -> str:
+    """Same offer on several boards: same title and company, ignoring case, accents,
+    punctuation and gender markers such as (H/F)."""
+    title = re.sub(
+        r"\((?:h|f|m|x)(?:\s*/\s*(?:h|f|m|x))+\)|\b(?:h|f)\s*/\s*(?:h|f)\b",
+        " ",
+        fold(job.get("title", "")),
+    )
+    words = re.findall(r"[a-z0-9+#]+", title)
+    company = " ".join(re.findall(r"[a-z0-9]+", fold(job.get("company", ""))))
+    return " ".join(words) + "|" + company
+
+
+def merge_duplicates(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep the first (newest) copy of each offer and list the other boards on it."""
+    kept: dict[str, dict[str, Any]] = {}
+    result = []
+    for item in items:
+        key = item.pop("_dup", None)
+        first = kept.get(key) if key else None
+        if first is None:
+            if key:
+                kept[key] = item
+            result.append(item)
+            continue
+        first.setdefault("also_on", [])
+        first["also_on"].append({"source": item["source"], "key": item["key"], "url": item["url"]})
+    return result
+
+
 def compact_job(job: dict[str, Any], zone: ZoneInfo) -> dict[str, Any]:
     """The fields an agent needs to present and rank an offer, nothing more."""
     precise = job.get("publication_precise")
