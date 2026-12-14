@@ -21,17 +21,30 @@ class JobWatcherError(Exception):
     """A failure worded for the person reading the agent's answer."""
 
 
+class SessionExpired(JobWatcherError):
+    """The Job Watcher session behind a remote (OAuth) connection is no longer valid."""
+
+
 class JobWatcherClient:
-    def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None):
+    def __init__(
+        self,
+        settings: Settings,
+        transport: httpx.AsyncBaseTransport | None = None,
+        token: str | None = None,
+        role: str | None = None,
+    ):
+        """With ``token`` (remote mode), the client uses that Job Watcher session as is
+        and never signs in; otherwise it signs in with the settings' credentials."""
         self.settings = settings
+        self._fixed = token is not None
         self._http = httpx.AsyncClient(
             base_url=settings.url,
             timeout=settings.timeout,
             transport=transport,
             headers={"User-Agent": "job-watcher-mcp"},
         )
-        self._token: str | None = None
-        self._role: str | None = None
+        self._token: str | None = token
+        self._role: str | None = role
         self._lock = asyncio.Lock()
 
     async def aclose(self) -> None:
@@ -80,6 +93,11 @@ class JobWatcherClient:
                 raise JobWatcherError(
                     f"Job Watcher is unreachable at {self.settings.url} ({type(exc).__name__})."
                 ) from exc
+            if response.status_code == 401 and self._fixed:
+                raise SessionExpired(
+                    "The Job Watcher session behind this connector has expired. "
+                    "Reconnect the connector to sign in again."
+                )
             if response.status_code == 401 and attempt == 0:
                 async with self._lock:
                     if self._token == token:
@@ -115,6 +133,8 @@ class JobWatcherClient:
             async with self._lock:
                 if self._token is None:
                     await self._login()
+        if self._role is None:
+            self._role = (await self.get("/api/auth/me")).get("role")
         if not self.is_admin:
             return None
         return await self.get("/api/monitoring/events", {"limit": limit})

@@ -37,8 +37,8 @@ flowchart LR
 - **The MCP server is a thin, read-only adapter.** It signs in to Job Watcher's existing
   REST API with a normal user account, so the app needed **no code change and no
   redeployment**.
-- **Runs locally over stdio.** The MCP client launches it as a subprocess; no extra
-  cloud infrastructure. Job Watcher itself keeps running where it already runs.
+- **The same tools run locally or remotely.** Locally over stdio; remotely over
+  Streamable HTTP with OAuth 2.1, mounted inside Job Watcher (see below).
 - **Logic is split from I/O.** `queries.py` (periods, keyword matching, formatting) and
   `health.py` (health verdicts) are pure functions; `client.py` handles HTTP and
   sessions; `server.py` only wires tools.
@@ -84,7 +84,53 @@ queue (pending, failed, median and p95 delivery time) and, for admin accounts, o
 incidents and recent monitoring events. The verdict is `healthy`, `degraded` or
 `down`, always with human-readable reasons.
 
-## Install (Claude Desktop)
+## Two ways to run it
+
+| | Local (stdio) | Remote (Streamable HTTP + OAuth) |
+|---|---|---|
+| Where it runs | Launched by Claude Desktop / Claude Code on your computer | Inside Job Watcher on the home server, at `https://<job-watcher>/mcp` |
+| Usable from | That computer only | claude.ai on the web, Claude Desktop and the **mobile apps**, as a custom connector |
+| Sign-in | Username/password in the client config | OAuth 2.1: you sign in once with your Job Watcher account; Claude only ever holds opaque tokens |
+| Code | `job_watcher_mcp.server` | `job_watcher_mcp.remote`, same tools |
+
+### Remote mode in detail
+
+```mermaid
+sequenceDiagram
+    participant C as Claude (Anthropic cloud)
+    participant M as /mcp + OAuth (inside Job Watcher)
+    participant J as Job Watcher API
+    C->>M: POST /mcp (no token)
+    M-->>C: 401 + resource metadata pointer
+    C->>M: register client (DCR), /authorize with PKCE S256
+    M-->>C: redirect to sign-in page
+    Note over C,M: user signs in with their Job Watcher account
+    M->>J: POST /api/auth/login (Job Watcher's own checks + rate limit)
+    M-->>C: code, then access token (1 h) + rotating refresh token (30 days)
+    C->>M: tools/call with Bearer token
+    M->>J: GET /api/... as that user (in-process, read-only)
+```
+
+- **Job Watcher accounts are the identity provider.** The sign-in page checks the
+  username and password with Job Watcher's own login endpoint (and its rate limit).
+  The Job Watcher session stays on the server; Claude only receives opaque tokens.
+- **Tokens:** access 1 h, refresh 30 days (the life of a Job Watcher session),
+  rotated on every use; codes are single-use, PKCE S256 is mandatory, and all
+  secrets are stored as SHA-256 hashes in a separate SQLite file.
+- **Per-user data:** each person who connects sees only their own searches and offers.
+- **Expired sessions disconnect cleanly:** if Job Watcher rejects the session, the
+  connector's tokens are revoked, so Claude asks to sign in again.
+- **CDN-friendly:** plain JSON responses and stateless HTTP, so a proxy such as
+  Cloudflare has nothing to buffer.
+- **In-process:** Job Watcher mounts the app and passes an ASGI transport, so the
+  tools call its REST API without a network hop. `build_remote_app(api_url=...)`
+  runs the same code as a separate service.
+
+To add it in Claude: **Customize → Connectors → Add custom connector**, URL
+`https://<your-job-watcher>/mcp`, then **Connect** and sign in. It then works in the
+mobile apps too.
+
+## Install locally (Claude Desktop)
 
 Requires Python 3.11+.
 
@@ -128,7 +174,7 @@ Restart Claude Desktop; the tools appear under the connectors menu. For Claude C
 **Security note:** the password sits in the MCP client's config file on your
 machine. The server keeps the session token in memory only, signs in again only on
 expiry (Job Watcher allows 10 sign-ins per 15 minutes) and never writes to the app.
-A dedicated read-only API token in Job Watcher is the planned replacement.
+Remote mode avoids this entirely: you sign in through OAuth and no password is stored.
 
 ## Try it without a real instance
 
@@ -153,6 +199,9 @@ pytest                                    # unit + MCP-level tests (mocked HTTP)
 JOB_WATCHER_SRC=../job-watcher pytest     # + end-to-end against the real app
 ```
 
+- **Remote mode:** the full OAuth flow in-process (discovery and 401 challenge,
+  registration, PKCE, sign-in, deny, single-use codes, refresh rotation, revocation
+  when the Job Watcher session expires, hashed storage) and tools over HTTP.
 - **Unit tests:** periods in local time (midnight, Monday, UTC offsets), keyword
   matching, health verdicts for healthy, failing, retrying, stalled, cooldown and
   stopped-scanner cases, session handling (single sign-in, re-sign-in on 401,
@@ -175,11 +224,9 @@ against the current `Mednj/job-watcher` code, on every push.
 
 ## Roadmap
 
-- Read-only API token in Job Watcher instead of a password.
 - A second MCP server for my CV PDF Maker (extract an offer's skills, take my
   selection, generate the tailored PDF), so one agent can go from "today's best
   offer" to a tailored CV, with each app unaware of the other.
-- Optional remote (Streamable HTTP + OAuth) deployment for use from the web and mobile.
 
 ## License
 

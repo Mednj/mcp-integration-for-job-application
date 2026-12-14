@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "job-watcher-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "MCP server giving AI agents read-only access to Job Watcher (offers, stats, health)."
 readme = "README.md"
 license = "MIT"

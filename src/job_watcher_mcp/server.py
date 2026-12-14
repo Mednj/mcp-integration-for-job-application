@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import sys
 from collections import Counter
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -18,7 +19,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from . import queries as q
-from .client import JOBS_WINDOW, JobWatcherClient, JobWatcherError
+from .client import JOBS_WINDOW, JobWatcherClient, JobWatcherError, SessionExpired
 from .config import Settings
 from .health import build_report
 
@@ -49,14 +50,47 @@ for the user, explain the ranking, and keep job keys so the user can refer to
 READ_ONLY = ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False)
 
 
-def create_server(settings: Settings, client: JobWatcherClient | None = None) -> MCPServer:
-    api = client or JobWatcherClient(settings)
+class _CurrentClient:
+    """Resolves the Job Watcher client for the current request: one shared client in
+    local mode, one per signed-in user in remote mode."""
+
+    def __init__(self, factory: Callable[[], JobWatcherClient]):
+        self._factory = factory
+
+    def __getattr__(self, name):
+        return getattr(self._factory(), name)
+
+
+def create_server(
+    settings: Settings,
+    client: JobWatcherClient | None = None,
+    *,
+    client_factory: Callable[[], JobWatcherClient] | None = None,
+    on_session_expired: Callable[[], None] | None = None,
+    **server_options: Any,
+) -> MCPServer:
+    """Build the MCP server.
+
+    Local (stdio) mode uses one client that signs in with the configured account.
+    Remote mode passes ``client_factory``, which returns the signed-in user's client
+    for the current request, plus the MCPServer auth options.
+    """
+    if client_factory is None:
+        shared = client or JobWatcherClient(settings)
+        client_factory = lambda: shared  # noqa: E731
+    api = _CurrentClient(client_factory)
     zone = settings.zone
-    server = MCPServer(name="job-watcher", instructions=INSTRUCTIONS, version="0.1.0")
+    server = MCPServer(
+        name="job-watcher", instructions=INSTRUCTIONS, version="0.2.0", **server_options
+    )
 
     async def call(coro):
         try:
             return await coro
+        except SessionExpired as exc:
+            if on_session_expired:
+                on_session_expired()
+            raise ToolError(str(exc)) from exc
         except JobWatcherError as exc:
             raise ToolError(str(exc)) from exc
 
