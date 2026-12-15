@@ -1,4 +1,4 @@
-# MCP integration for job application
+# MCP integration for job-watcher
 
 An [MCP](https://modelcontextprotocol.io) server that lets an AI agent (Claude Desktop,
 Claude Code or any MCP client) query my **[Job Watcher](https://github.com/Mednj/job-watcher)**
