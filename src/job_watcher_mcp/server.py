@@ -1,6 +1,6 @@
 """MCP server exposing Job Watcher to AI agents (read-only).
 
-Tools: search_jobs, get_job, job_stats, list_searches, app_health.
+Tools: search_jobs, get_job, list_applications, job_stats, list_searches, app_health.
 Run with ``job-watcher-mcp`` (stdio) once JOB_WATCHER_URL, JOB_WATCHER_USERNAME and
 JOB_WATCHER_PASSWORD are set.
 """
@@ -25,6 +25,9 @@ from .health import build_report
 
 Period = Literal["today", "yesterday", "this_week", "last_7_days", "last_30_days", "all"]
 DateField = Literal["found", "published"]
+ApplicationStatus = Literal[
+    "applied", "interviewing", "offer_received", "accepted", "rejected", "withdrawn"
+]
 
 INSTRUCTIONS = """\
 Read-only access to the user's Job Watcher, an app that monitors job boards
@@ -36,6 +39,8 @@ sites...) for the user's saved searches and sends Telegram alerts.
   match job titles with common equivalents (devops also finds SRE and CI/CD,
   java also finds Spring/JEE) and the saved search of the same name.
 - get_job gives the full record of one offer by its key.
+- list_applications lists everything the user applied to, whatever its age, with
+  the tracked status (applied, interviewing, rejected...).
 - job_stats counts offers per source, saved search, day and match quality.
 - list_searches shows what is being monitored and how often.
 - app_health answers "is the app healthy?": scanner state, each source's last
@@ -220,6 +225,37 @@ def create_server(
             }
         )
         return item
+
+    @server.tool(annotations=READ_ONLY)
+    async def list_applications(
+        status: ApplicationStatus | None = None,
+        limit: int = 200,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """Offers the user applied to, whatever their age, newest first, with the
+        status of the application. An offer marked as applied but never added to
+        tracking has "tracked": false and no status.
+
+        Args:
+            status: only tracked applications with this status.
+            limit: maximum applications returned (1-500).
+            offset: applications to skip, to read the next page.
+        """
+        limit, offset = max(1, min(limit, 500)), max(0, offset)
+        tracked, jobs = await asyncio.gather(call(api.applications()), call(api.all_jobs()))
+        items = q.applications(tracked, jobs, zone)
+        counts = Counter(i["status"] or "not_tracked" for i in items)
+        if status:
+            items = [i for i in items if i["status"] == status]
+        page = items[offset : offset + limit]
+        return {
+            "timezone": settings.timezone,
+            "total": len(items),
+            "returned": len(page),
+            "offset": offset,
+            "per_status": dict(counts.most_common()),
+            "applications": page,
+        }
 
     @server.tool(annotations=READ_ONLY)
     async def job_stats(

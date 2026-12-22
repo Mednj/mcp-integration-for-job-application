@@ -15,6 +15,8 @@ import httpx
 from .config import Settings
 
 JOBS_WINDOW = 500  # Maximum page size accepted by GET /api/jobs.
+APPLICATIONS_PAGE = 100  # largest page /api/applications accepts
+MAX_PAGES = 40  # safety stop when paging through a whole account
 
 
 class JobWatcherError(Exception):
@@ -120,6 +122,35 @@ class JobWatcherClient:
 
     async def jobs(self, sort: str = "discovered_desc") -> list[dict[str, Any]]:
         return await self.get("/api/jobs", {"limit": JOBS_WINDOW, "sort": sort})
+
+    async def all_jobs(self) -> list[dict[str, Any]]:
+        """Every offer of this account, page by page (jobs() stops at the newest 500)."""
+        jobs: dict[str, dict[str, Any]] = {}
+        for page in range(MAX_PAGES):
+            batch = await self.get(
+                "/api/jobs",
+                {"limit": JOBS_WINDOW, "offset": page * JOBS_WINDOW, "sort": "discovered_desc"},
+            )
+            # Offers found while paging shift the pages, so the same one can come twice.
+            jobs.update((job["key"], job) for job in batch if job["key"] not in jobs)
+            if len(batch) < JOBS_WINDOW:
+                break
+        return list(jobs.values())
+
+    async def applications(self) -> list[dict[str, Any]]:
+        """Every tracked application (status, notes, date), page by page."""
+        items: dict[str, dict[str, Any]] = {}
+        for page in range(MAX_PAGES):
+            batch = (
+                await self.get(
+                    "/api/applications",
+                    {"limit": APPLICATIONS_PAGE, "offset": page * APPLICATIONS_PAGE},
+                )
+            )["items"]
+            items.update((item["job_key"], item) for item in batch if item["job_key"] not in items)
+            if len(batch) < APPLICATIONS_PAGE:
+                break
+        return list(items.values())
 
     async def status(self) -> dict[str, Any]:
         return await self.get("/api/status")

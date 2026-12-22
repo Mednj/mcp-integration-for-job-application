@@ -70,7 +70,8 @@ async def tool(settings, name, **args):
 async def test_offers_by_period_and_type(live_settings):
     today = await tool(live_settings, "search_jobs", period="today")
     week = await tool(live_settings, "search_jobs", period="last_7_days")
-    assert 1 <= today["total_matching"] < week["total_matching"] == 9
+    # Just after midnight the demo's newest offers are all from yesterday.
+    assert 0 <= today["total_matching"] < week["total_matching"] == 9
     devops = await tool(live_settings, "search_jobs", period="last_30_days", keywords=["devops"])
     titles = {j["title"] for j in devops["jobs"]}
     assert "Stage SRE / Platform Engineer" in titles
@@ -88,6 +89,11 @@ async def test_get_job_and_stats(live_settings):
     assert job["alert"]["status"] == "sent" and job["source"] == "LinkedIn"
     stats = await tool(live_settings, "job_stats", period="all")
     assert stats["total"] == 10 and stats["applied"] == 1
+
+
+async def test_applications_against_the_real_api(live_settings):
+    answer = await tool(live_settings, "list_applications")
+    assert [a["key"] for a in answer["applications"]] == ["linkedin:4103"]
 
 
 async def test_health_reports_the_failing_source(live_settings):
