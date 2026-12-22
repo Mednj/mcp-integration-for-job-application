@@ -70,6 +70,7 @@ on a home server (Ubuntu VM, Docker Compose) published through Cloudflare at
 |---|---|---|
 | `search_jobs` | "today's offers", "this week's DevOps offers", "Java internships from LinkedIn" | Periods `today`, `yesterday`, `this_week`, `last_7_days`, `last_30_days`, `all` or explicit dates, computed in the user's time zone. Filters by keyword, board, saved search, match quality, applied or not. The same offer posted on several boards is shown once, with the other boards under `also_on`. |
 | `get_job` | "tell me more about the second one" | Full record by job key: dates, match tier, alert delivery, application status, link. |
+| `list_applications` | "what did I apply to, and where does it stand?" | Every offer marked as applied, whatever its age, with its tracked status and date. Filter by status. Personal notes are left out. |
 | `job_stats` | "how many offers this week, from which boards?" | Counts per day, board, saved search and match tier. |
 | `list_searches` | "what am I monitoring, and how often?" | Keywords, equivalent terms, exclusions, boards, interval, last result. |
 | `app_health` | "is the app healthy?" | Overall verdict with reasons, scanner state, per-source status, alert delivery, monitoring events. By default only sources needing attention are detailed (healthy ones are listed by name), which keeps the answer small with dozens of sources; `detail=true` returns every source. |

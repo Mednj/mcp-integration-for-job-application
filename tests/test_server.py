@@ -1,5 +1,6 @@
 """The MCP surface, exercised through a real MCP client connected in-process."""
 
+import httpx
 import pytest
 import respx
 from conftest import BASE, EVENTS, PERFORMANCE, make_job, make_status
@@ -56,7 +57,14 @@ async def test_tools_are_listed_and_read_only(settings, api):
     async with Client(create_server(settings)) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
         prompts = (await client.list_prompts()).prompts
-    assert set(tools) == {"search_jobs", "get_job", "job_stats", "list_searches", "app_health"}
+    assert set(tools) == {
+        "search_jobs",
+        "get_job",
+        "list_applications",
+        "job_stats",
+        "list_searches",
+        "app_health",
+    }
     assert all(t.annotations.read_only_hint for t in tools.values())
     assert "period" in tools["search_jobs"].input_schema["properties"]
     assert [p.name for p in prompts] == ["daily_briefing"]
@@ -169,3 +177,52 @@ async def test_unreachable_app_is_a_readable_error(settings):
         result = await call(settings, "app_health")
     assert result.is_error
     assert "unreachable" in result.content[0].text
+
+
+def tracked(key, status, **extra):
+    return {
+        "job_key": key,
+        "status": status,
+        "notes": "private note",
+        "applied_on": "2026-12-01",
+        "updated_at": 1796000000,
+        "version": 2,
+        "title": "Stage Cloud",
+        "company": "Acme",
+        "location": "Lyon",
+        "source": key.split(":")[0],
+        "url": "https://example.org/x",
+        **extra,
+    }
+
+
+async def test_applications_merge_tracked_and_untracked(settings, api):
+    api.get("/api/applications").respond(json={"items": [tracked("linkedin:9", "rejected")]})
+    answer = (await call(settings, "list_applications")).structured_content
+    by_key = {a["key"]: a for a in answer["applications"]}
+    assert set(by_key) == {"linkedin:9", "linkedin:3"}
+    assert by_key["linkedin:9"]["status"] == "rejected"
+    assert by_key["linkedin:9"]["applied_on"] == "2026-12-01"
+    assert by_key["linkedin:3"]["tracked"] is False and by_key["linkedin:3"]["status"] is None
+    assert answer["per_status"] == {"rejected": 1, "not_tracked": 1}
+    assert "private note" not in str(answer)
+    only = (await call(settings, "list_applications", status="rejected")).structured_content
+    assert [a["key"] for a in only["applications"]] == ["linkedin:9"]
+
+
+async def test_applications_reads_every_page(settings, api):
+    everything = [make_job(f"linkedin:{n}", "Stage", applied=n >= 600) for n in range(601)]
+
+    def page(request):
+        start = int(request.url.params.get("offset", 0))
+        return httpx.Response(200, json=everything[start : start + 500])
+
+    def tracked_page(request):
+        start = int(request.url.params["offset"])
+        rows = [tracked(f"hellowork:{n}", "applied") for n in range(101)]
+        return httpx.Response(200, json={"items": rows[start : start + 100]})
+
+    api.get("/api/jobs").mock(side_effect=page)
+    api.get("/api/applications").mock(side_effect=tracked_page)
+    answer = (await call(settings, "list_applications", limit=5)).structured_content
+    assert answer["total"] == 102 and answer["returned"] == 5

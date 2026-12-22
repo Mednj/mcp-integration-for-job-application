@@ -90,6 +90,11 @@ async def test_get_job_and_stats(live_settings):
     assert stats["total"] == 10 and stats["applied"] == 1
 
 
+async def test_applications_against_the_real_api(live_settings):
+    answer = await tool(live_settings, "list_applications")
+    assert [a["key"] for a in answer["applications"]] == ["linkedin:4103"]
+
+
 async def test_health_reports_the_failing_source(live_settings):
     report = await tool(live_settings, "app_health")
     # The demo runs without the scanner, which the report must say.

@@ -283,6 +283,35 @@ def compact_job(job: dict[str, Any], zone: ZoneInfo) -> dict[str, Any]:
     return item
 
 
+def applications(
+    tracked: list[dict[str, Any]], jobs: list[dict[str, Any]], zone: ZoneInfo
+) -> list[dict[str, Any]]:
+    """Tracked applications plus offers only marked as applied, newest offer first."""
+    by_key = {job["key"]: job for job in jobs if job.get("applied")}
+    states = {item["job_key"]: item for item in tracked}
+    result = []
+    for key in by_key.keys() | states.keys():
+        state, job = states.get(key), by_key.get(key, {})
+        offer = state or job
+        result.append(
+            {
+                "key": key,
+                "title": offer.get("title"),
+                "company": offer.get("company"),
+                "location": offer.get("location"),
+                "source": source_label(offer.get("source", "")),
+                "tracked": state is not None,
+                "status": state["status"] if state else None,
+                "applied_on": state.get("applied_on") if state else None,
+                "found_at": local_iso(job.get("first_seen"), zone),
+                "updated_at": local_iso(state.get("updated_at"), zone) if state else None,
+                "url": offer.get("url"),
+            }
+        )
+    result.sort(key=lambda i: (i["found_at"] or i["updated_at"] or "", i["key"]), reverse=True)
+    return result
+
+
 def duration(seconds: float | None) -> str | None:
     if seconds is None:
         return None
