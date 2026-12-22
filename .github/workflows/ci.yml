@@ -37,6 +37,8 @@ jobs:
         if: matrix.python-version == '3.13'
         run: |
           pip install -r job-watcher/requirements.txt
+          # Job Watcher pins a released commit of this package: put this checkout back.
+          pip install --no-deps --force-reinstall -e .
           echo "JOB_WATCHER_SRC=${{ github.workspace }}/job-watcher" >> "$GITHUB_ENV"
 
       - name: Lint

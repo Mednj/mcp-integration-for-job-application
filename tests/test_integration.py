@@ -70,7 +70,8 @@ async def tool(settings, name, **args):
 async def test_offers_by_period_and_type(live_settings):
     today = await tool(live_settings, "search_jobs", period="today")
     week = await tool(live_settings, "search_jobs", period="last_7_days")
-    assert 1 <= today["total_matching"] < week["total_matching"] == 9
+    # Just after midnight the demo's newest offers are all from yesterday.
+    assert 0 <= today["total_matching"] < week["total_matching"] == 9
     devops = await tool(live_settings, "search_jobs", period="last_30_days", keywords=["devops"])
     titles = {j["title"] for j in devops["jobs"]}
     assert "Stage SRE / Platform Engineer" in titles
