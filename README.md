@@ -25,9 +25,9 @@ unchanged and unaware of the agent.
 
 ## Architecture
 
-![Deployment architecture: devices, Anthropic cloud, Cloudflare and the home server](docs/images/architecture.png)
+[![Deployment architecture: devices, Anthropic cloud, Cloudflare and the home server](docs/images/architecture.webp)](docs/images/architecture.png)
 
-<sub>Diagram made in Lucidchart: [open the editable version](https://lucid.app/lucidchart/a90eee33-0c9d-46e9-919d-7d346bd908aa/view).</sub>
+<sub>Made in Lucidchart, animated afterwards. Click for the still picture.</sub>
 
 Two independent paths reach the same Job Watcher instance on my home server:
 
@@ -117,7 +117,7 @@ incidents and recent monitoring events. The verdict is `healthy`, `degraded` or
 
 ### Remote mode in detail
 
-![OAuth sign-in and tool call sequence](docs/images/oauth-flow.png)
+[![OAuth sign-in and tool call sequence](docs/images/oauth-flow.webp)](docs/images/oauth-flow.png)
 
 <sub>Lucidchart: [editable sequence diagram](https://lucid.app/lucidchart/cad10a23-7d19-478e-9c9f-605c5cbb401a/view).</sub>
 
